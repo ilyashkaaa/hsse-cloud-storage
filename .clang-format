@@ -1,0 +1,30 @@
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++20
+
+# Базовые отступы и ширина строки по стандарту Google
+IndentWidth: 2
+ColumnLimit: 80
+AccessModifierOffset: -1
+DerivePointerAlignment: false
+PointerAlignment: Left
+
+# Форматирование коротких блоков и лямбд (удобно для хендлеров Drogon)
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortLambdasOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# Автоматическая сортировка и группировка #include по Google Style Guide
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  # 1. Системные C и стандартные C++ заголовки (<cstdlib>, <string>, <thread>)
+  - Regex: '^<[a-z0-9_]+(\.h)?>$'
+    Priority: 1
+  # 2. Сторонние библиотеки (<drogon/...>, <tgbot/...>, <json/...>)
+  - Regex: '^<.*>'
+    Priority: 2
+  # 3. Заголовки самого проекта ("tg_module.h")
+  - Regex: '".*"'
+    Priority: 3
