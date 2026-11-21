@@ -1,0 +1,60 @@
+# Локальный стенд: PostgreSQL + CloudStorageCore + мок NotificationService.
+# Запуск: cp .env.example .env && docker compose up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Скрипты из этой папки postgres выполняет сам при первом старте с пустой базой.
+      - ./src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  notification-service:
+    image: node:22-alpine
+    command: ["node", "/app/server.js"]
+    environment:
+      SERVER_PORT: 8081
+    volumes:
+      - ./mock-notification/server.js:/app/server.js:ro
+    ports:
+      - "${NOTIFICATION_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  core:
+    build: .
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      NOTIFICATION_URL: ${NOTIFICATION_URL:-http://notification-service:8081/api/v1/notification}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${CORE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notification-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
