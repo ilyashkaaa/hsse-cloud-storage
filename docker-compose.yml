@@ -49,16 +49,6 @@ services:
     environment:
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8081
-    depends_on:
-      - mailpit
-
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: hsse-mailpit
-    restart: unless-stopped
-    ports:
-      - "1026:1025"
-      - "8026:8025"
 
   postgres:
     image: postgres:16-alpine
