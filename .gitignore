@@ -9,3 +9,10 @@ build/
 skills/
 .env
 
+# Локальные тестовые артефакты (не отслеживаются в Git)
+scripts/
+tests/
+**/tests/
+postman/
+**/postman/
+

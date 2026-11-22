@@ -31,14 +31,34 @@ class TgClient {
     }
 
     try {
-      int64_t chatId = std::stoll(chatIdStr);
-      try {
-        (void)bot_->getApi().sendMessage(chatId, text, nullptr, nullptr, nullptr,
-                                         "HTML");
-      } catch (const std::exception& innerEx) {
-        LOG_WARN << "[TgClient] Повторная попытка отправки без HTML: "
-                 << innerEx.what();
-        (void)bot_->getApi().sendMessage(chatId, text);
+      bool isNumeric = !chatIdStr.empty();
+      for (size_t i = (chatIdStr[0] == '-' ? 1 : 0); i < chatIdStr.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(chatIdStr[i]))) {
+          isNumeric = false;
+          break;
+        }
+      }
+
+      if (isNumeric) {
+        int64_t chatId = std::stoll(chatIdStr);
+        try {
+          (void)bot_->getApi().sendMessage(chatId, text, nullptr, nullptr, nullptr,
+                                           "HTML");
+        } catch (const std::exception& innerEx) {
+          LOG_WARN << "[TgClient] Повторная попытка отправки без HTML: "
+                   << innerEx.what();
+          (void)bot_->getApi().sendMessage(chatId, text);
+        }
+      } else {
+        std::string targetChat = (chatIdStr[0] == '@' ? chatIdStr : "@" + chatIdStr);
+        try {
+          (void)bot_->getApi().sendMessage(targetChat, text, nullptr, nullptr, nullptr,
+                                           "HTML");
+        } catch (const std::exception& innerEx) {
+          LOG_WARN << "[TgClient] Повторная попытка отправки без HTML: "
+                   << innerEx.what();
+          (void)bot_->getApi().sendMessage(targetChat, text);
+        }
       }
       LOG_INFO << "[TgClient] ✅ Сообщение успешно доставлено в Telegram chat_id="
                << chatIdStr;

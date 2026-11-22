@@ -28,7 +28,7 @@ class SmtpClient {
       return false;
     }
 
-    if (config_.serverUrl.empty() || config_.serverUrl == "mock") {
+    if (config_.host.empty() && (config_.serverUrl.empty() || config_.serverUrl == "mock")) {
       LOG_INFO << "[SmtpClient] [MOCK] Отправка Email на " << toEmail
                << " с темой: " << subject;
       return true;

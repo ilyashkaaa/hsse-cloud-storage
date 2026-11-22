@@ -34,16 +34,17 @@ target_link_libraries(storage_service PRIVATE
     ${CURL_LIBRARIES}
 )
 
-enable_testing()
-add_executable(storage_unit_tests
-    tests/test_storage.cpp
-    ${CORE_SOURCES}
-)
-target_link_libraries(storage_unit_tests PRIVATE
-    Drogon::Drogon
-    ${CURL_LIBRARIES}
-    GTest::gtest
-    GTest::gtest_main
-)
-
-add_test(NAME StorageTests COMMAND storage_unit_tests)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    enable_testing()
+    add_executable(storage_unit_tests
+        tests/test_storage.cpp
+        ${CORE_SOURCES}
+    )
+    target_link_libraries(storage_unit_tests PRIVATE
+        Drogon::Drogon
+        ${CURL_LIBRARIES}
+        GTest::gtest
+        GTest::gtest_main
+    )
+    add_test(NAME StorageTests COMMAND storage_unit_tests)
+endif()

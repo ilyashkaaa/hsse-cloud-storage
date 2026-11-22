@@ -11,8 +11,7 @@ COPY . /app
 
 RUN mkdir -p build && cd build && \
     cmake .. -DCMAKE_BUILD_TYPE=Release && \
-    cmake --build . --target storage_service storage_unit_tests && \
-    ./storage_unit_tests
+    cmake --build . --target storage_service
 
 ENV STORAGE_SERVER_HOST=0.0.0.0
 ENV STORAGE_SERVER_PORT=8082

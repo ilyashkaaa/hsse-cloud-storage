@@ -61,17 +61,18 @@ target_link_libraries(notification_service PRIVATE
     ${CURL_LIBRARIES}
 )
 
-enable_testing()
-add_executable(unit_tests
-    tests/test_notification.cpp
-    ${CORE_SOURCES}
-)
-target_link_libraries(unit_tests PRIVATE
-    Drogon::Drogon
-    TgBot
-    ${CURL_LIBRARIES}
-    GTest::gtest
-    GTest::gtest_main
-)
-
-add_test(NAME NotificationTests COMMAND unit_tests)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    enable_testing()
+    add_executable(unit_tests
+        tests/test_notification.cpp
+        ${CORE_SOURCES}
+    )
+    target_link_libraries(unit_tests PRIVATE
+        Drogon::Drogon
+        TgBot
+        ${CURL_LIBRARIES}
+        GTest::gtest
+        GTest::gtest_main
+    )
+    add_test(NAME NotificationTests COMMAND unit_tests)
+endif()

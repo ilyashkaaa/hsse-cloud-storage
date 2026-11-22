@@ -57,8 +57,8 @@ services:
     container_name: hsse-mailpit
     restart: unless-stopped
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "1026:1025"
+      - "8026:8025"
 
   postgres:
     image: postgres:16-alpine
