@@ -6,3 +6,6 @@ build/
 *.o
 *.a
 *.dylib
+skills/
+.env
+
