@@ -4,6 +4,7 @@
     "port": 8081
   },
   "telegram": {
+    "token": "",
     "bot_username": "hsse_cloud_storage_bot"
   },
   "smtp": {

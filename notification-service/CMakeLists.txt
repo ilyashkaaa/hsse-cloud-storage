@@ -4,7 +4,9 @@ project(NotificationService CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew")
+if(APPLE)
+    list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew")
+endif()
 
 find_package(Drogon REQUIRED)
 find_package(CURL REQUIRED)

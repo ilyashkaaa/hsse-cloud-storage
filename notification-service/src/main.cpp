@@ -13,7 +13,13 @@
 static void loadEnvFile(const std::string& path = ".env") {
   std::ifstream f(path);
   if (!f.is_open()) {
+    f.open("notification-service/" + path);
+  }
+  if (!f.is_open()) {
     f.open("../" + path);
+  }
+  if (!f.is_open()) {
+    f.open("../notification-service/" + path);
   }
   if (!f.is_open()) {
     return;
@@ -38,7 +44,7 @@ static void loadEnvFile(const std::string& path = ".env") {
     if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
       val = val.substr(1, val.size() - 2);
     }
-    setenv(key.c_str(), val.c_str(), 0);
+    setenv(key.c_str(), val.c_str(), 1);
   }
 }
 
@@ -74,6 +80,11 @@ int main() {
         port = static_cast<uint16_t>(root["server"].get("port", port).asUInt());
       }
       if (root.isMember("telegram")) {
+        if (root["telegram"].isMember("token")) {
+          tgToken = root["telegram"]["token"].asString();
+        } else if (root["telegram"].isMember("bot_token")) {
+          tgToken = root["telegram"]["bot_token"].asString();
+        }
         if (root["telegram"].isMember("bot_url")) {
           botUrl = root["telegram"]["bot_url"].asString();
         } else if (root["telegram"].isMember("bot_username")) {
@@ -146,6 +157,19 @@ int main() {
       botUrl);
 
   NotificationController::setService(service);
+
+  if (tgToken.empty() || tgToken == "mock") {
+    LOG_WARN << "[NotificationService] ⚠️ TG_BOT_TOKEN не задан (режим MOCK). Уведомления в Telegram не отправляются в реальную сеть.";
+  } else {
+    LOG_INFO << "[NotificationService] ✅ Telegram Bot подключен (токен настроен, длина=" << tgToken.size() << ").";
+  }
+
+  if (smtpCfg.serverUrl == "mock" && smtpCfg.host.empty()) {
+    LOG_WARN << "[NotificationService] ⚠️ SMTP не настроен (режим MOCK). Email не отправляются в реальную сеть.";
+  } else {
+    LOG_INFO << "[NotificationService] ✅ SMTP настроен на: "
+             << (!smtpCfg.host.empty() ? smtpCfg.host : smtpCfg.serverUrl);
+  }
 
   LOG_INFO << "Запуск NotificationService на http://" << host << ":" << port;
 

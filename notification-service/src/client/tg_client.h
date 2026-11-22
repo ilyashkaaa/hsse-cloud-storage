@@ -32,13 +32,20 @@ class TgClient {
 
     try {
       int64_t chatId = std::stoll(chatIdStr);
-      (void)bot_->getApi().sendMessage(chatId, text, nullptr, nullptr, nullptr,
-                                       "HTML");
-      LOG_INFO << "[TgClient] Сообщение отправлено в Telegram chat_id="
+      try {
+        (void)bot_->getApi().sendMessage(chatId, text, nullptr, nullptr, nullptr,
+                                         "HTML");
+      } catch (const std::exception& innerEx) {
+        LOG_WARN << "[TgClient] Повторная попытка отправки без HTML: "
+                 << innerEx.what();
+        (void)bot_->getApi().sendMessage(chatId, text);
+      }
+      LOG_INFO << "[TgClient] ✅ Сообщение успешно доставлено в Telegram chat_id="
                << chatIdStr;
       return true;
     } catch (const std::exception& e) {
-      LOG_ERROR << "[TgClient] Ошибка отправки TgBot: " << e.what();
+      LOG_ERROR << "[TgClient] ❌ Ошибка отправки в Telegram (chat_id="
+                << chatIdStr << "): " << e.what();
       return false;
     }
   }

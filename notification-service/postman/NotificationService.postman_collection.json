@@ -337,6 +337,11 @@
 			"key": "baseUrl",
 			"value": "http://localhost:8081",
 			"type": "string"
+		},
+		{
+			"key": "baseurl",
+			"value": "http://localhost:8081",
+			"type": "string"
 		}
 	]
 }
