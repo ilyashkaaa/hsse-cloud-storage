@@ -43,10 +43,28 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`${baseUrl}${path}`, {
-    ...options,
-    headers,
-  });
+  const isBinaryUpload = options.body instanceof Blob;
+  const controller = new AbortController();
+  const timer = window.setTimeout(
+    () => controller.abort(),
+    isBinaryUpload ? 120_000 : 15_000,
+  );
+
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Сервер не отвечает (превышен таймаут ожидания)');
+    }
+    throw new Error('Не удалось подключиться к серверу');
+  } finally {
+    window.clearTimeout(timer);
+  }
 
   if (res.status === 401) {
     setSessionToken(null);
