@@ -7,7 +7,9 @@
 #include <trantor/utils/Logger.h>
 
 #include "client/s3_client.h"
+#include "controller/drive_controller.h"
 #include "controller/storage_controller.h"
+#include "repository/pg_client.h"
 #include "repository/storage_repository.h"
 #include "service/storage_service.h"
 
@@ -113,10 +115,55 @@ int main() {
   auto s3Client = std::make_shared<S3Client>(s3Cfg);
   auto repository = std::make_shared<InMemoryStorageRepository>();
   auto service = std::make_shared<StorageService>(s3Client, repository);
+  auto pgClient = std::make_shared<PgClient>(PgClient::connInfoFromEnv());
+  pgClient->ensureSchema();
+
+  std::string coreUrl = "http://core:8080";
+  if (const char* v = std::getenv("CORE_URL")) coreUrl = v;
+  std::string notificationUrl = "http://notification-service:8081/api/v1/notification";
+  if (const char* v = std::getenv("NOTIFICATION_URL")) notificationUrl = v;
 
   StorageController::setService(service);
+  DriveController::configure(s3Client, pgClient, coreUrl, notificationUrl);
 
-  drogon::app().addListener(host, port).run();
+  auto applyCors = [](const drogon::HttpRequestPtr& req,
+                      const drogon::HttpResponsePtr& resp) {
+    std::string origin = req->getHeader("origin");
+    resp->addHeader("Access-Control-Allow-Origin", origin.empty() ? "*" : origin);
+    resp->addHeader("Access-Control-Allow-Methods",
+                    "GET, POST, PUT, DELETE, OPTIONS");
+    resp->addHeader("Access-Control-Allow-Headers",
+                    "Content-Type, Authorization, Range");
+    resp->addHeader("Access-Control-Expose-Headers",
+                    "Content-Disposition, Content-Range, Accept-Ranges, Content-Length");
+    resp->addHeader("Access-Control-Allow-Private-Network", "true");
+  };
+
+  drogon::app().registerPreRoutingAdvice(
+      [applyCors](const drogon::HttpRequestPtr& req,
+                  drogon::AdviceCallback&& acb,
+                  drogon::AdviceChainCallback&& accb) {
+        if (req->method() == drogon::Options) {
+          auto resp = drogon::HttpResponse::newHttpResponse();
+          resp->setStatusCode(drogon::k204NoContent);
+          applyCors(req, resp);
+          acb(resp);
+          return;
+        }
+        accb();
+      });
+
+  drogon::app().registerPostHandlingAdvice(
+      [applyCors](const drogon::HttpRequestPtr& req,
+                  const drogon::HttpResponsePtr& resp) {
+        applyCors(req, resp);
+      });
+
+  drogon::app()
+      .setClientMaxBodySize(64ULL * 1024 * 1024)
+      .setClientMaxMemoryBodySize(64ULL * 1024 * 1024)
+      .addListener(host, port)
+      .run();
 
   return 0;
 }

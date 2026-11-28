@@ -90,7 +90,11 @@ std::string NotificationService::formatTelegramMessage(
     msg << "⏰ <b>Время:</b> " << dto.timestamp << "\n";
   }
 
-  msg << "\nПожалуйста, освободите место или смените тариф!";
+  if (dto.eventType == "user_registered") {
+    msg << "\n🎉 Добро пожаловать в Cloud Storage!";
+  } else {
+    msg << "\nПожалуйста, освободите место или смените тариф!";
+  }
   return msg.str();
 }
 
@@ -159,7 +163,7 @@ std::string NotificationService::formatHtmlEmail(
   double actualMb = parseStorageToMegabytes(dto.eventInfo.actualSize);
   double maxMb = parseStorageToMegabytes(dto.eventInfo.maxSize);
   double usagePercent = 95.00;
-  if (maxMb > 0.0 && actualMb > 0.0) {
+  if (maxMb > 0.0 && !dto.eventInfo.actualSize.empty() && actualMb >= 0.0) {
     usagePercent = (actualMb / maxMb) * 100.0;
     if (usagePercent > 100.0) {
       usagePercent = 100.0;

@@ -14,7 +14,7 @@ services:
       - RUSTFS_ACCESS_KEY=rustfsadmin
       - RUSTFS_SECRET_KEY=rustfsadmin
     volumes:
-      - rustfs_data:/data
+      - ./data/rustfs:/data
 
   storage-service:
     build:
@@ -24,6 +24,8 @@ services:
     restart: unless-stopped
     ports:
       - "8082:8082"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
       - .env
     environment:
@@ -33,6 +35,13 @@ services:
       - S3_ACCESS_KEY=rustfsadmin
       - S3_SECRET_KEY=rustfsadmin
       - S3_BUCKET=hsse-cloud-storage
+      - DB_HOST=host.docker.internal
+      - DB_PORT=${POSTGRES_PORT:-5432}
+      - DB_NAME=${POSTGRES_DB:-cloud_storage}
+      - DB_USER=${POSTGRES_USER:-cloud}
+      - DB_PASSWORD=${POSTGRES_PASSWORD:-cloud_password}
+      - CORE_URL=http://core:8080
+      - NOTIFICATION_URL=http://notification-service:8081/api/v1/notification
     depends_on:
       - rustfs
 
@@ -50,25 +59,6 @@ services:
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8081
 
-  postgres:
-    image: postgres:16-alpine
-    container_name: hsse-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-cloud_storage}
-      POSTGRES_USER: ${POSTGRES_USER:-cloud}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cloud_password}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - ./cloud-storage-core/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cloud} -d ${POSTGRES_DB:-cloud_storage}"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
   core:
     build:
       context: ./cloud-storage-core
@@ -77,20 +67,18 @@ services:
     restart: unless-stopped
     ports:
       - "${CORE_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       SERVER_PORT: 8080
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-cloud_storage}
+      DB_URL: jdbc:postgresql://host.docker.internal:5432/${POSTGRES_DB:-cloud_storage}
       DB_USER: ${POSTGRES_USER:-cloud}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-cloud_password}
       NOTIFICATION_URL: http://notification-service:8081/api/v1/notification
       STORAGE_URL: http://storage-service:8082/api/v1/file
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     depends_on:
-      postgres:
-        condition: service_healthy
       notification-service:
         condition: service_started
-
-volumes:
-  rustfs_data:
-  pgdata:
+      storage-service:
+        condition: service_started

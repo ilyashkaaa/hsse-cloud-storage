@@ -162,6 +162,7 @@ int main() {
     LOG_WARN << "[NotificationService] ⚠️ TG_BOT_TOKEN не задан (режим MOCK). Уведомления в Telegram не отправляются в реальную сеть.";
   } else {
     LOG_INFO << "[NotificationService] ✅ Telegram Bot подключен (токен настроен, длина=" << tgToken.size() << ").";
+    tgClient->startPollingAsync();
   }
 
   if (smtpCfg.serverUrl == "mock" && smtpCfg.host.empty()) {
