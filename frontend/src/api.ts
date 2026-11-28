@@ -2,22 +2,44 @@ import { AuthResponse, FileItem, StorageStats, Tariff, User } from './types';
 
 const TOKEN_KEY = 'hsse_cloud_token';
 const API_URL_KEY = 'hsse_cloud_api_url';
-const DEFAULT_API_URL = 'http://localhost:8082';
 const MULTIPART_THRESHOLD = 10 * 1024 * 1024; // 10 MiB
 
 export const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
 
+function defaultApiUrl(): string {
+  if (typeof window === 'undefined') return 'http://localhost:8082';
+  const { protocol, hostname } = window.location;
+  if (protocol === 'http:' && hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+    return `http://${hostname}:8082`;
+  }
+  return 'http://localhost:8082';
+}
+
 export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('api');
+    if (param) {
+      const cleaned = param.trim().replace(/\/+$/, '');
+      if (cleaned) {
+        localStorage.setItem(API_URL_KEY, cleaned);
+        return cleaned;
+      }
+    }
+  }
   const saved = localStorage.getItem(API_URL_KEY);
   if (!saved || saved === 'http://localhost:8080') {
-    return DEFAULT_API_URL;
+    return defaultApiUrl();
   }
   return saved;
 }
 
 export function setApiBaseUrl(url: string): void {
   const cleaned = url.trim().replace(/\/+$/, '');
-  localStorage.setItem(API_URL_KEY, cleaned || DEFAULT_API_URL);
+  if (cleaned) {
+    localStorage.setItem(API_URL_KEY, cleaned);
+  } else {
+    localStorage.removeItem(API_URL_KEY);
+  }
 }
 
 export function getSessionToken(): string | null {

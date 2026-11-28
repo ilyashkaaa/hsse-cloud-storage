@@ -130,6 +130,7 @@ int main() {
                       const drogon::HttpResponsePtr& resp) {
     std::string origin = req->getHeader("origin");
     resp->addHeader("Access-Control-Allow-Origin", origin.empty() ? "*" : origin);
+    resp->addHeader("Vary", "Origin");
     resp->addHeader("Access-Control-Allow-Methods",
                     "GET, POST, PUT, DELETE, OPTIONS");
     resp->addHeader("Access-Control-Allow-Headers",

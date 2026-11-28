@@ -315,6 +315,16 @@ export default function App() {
                   </form>
 
                   <div className="panel">
+                    <h3>Подключение с другого устройства</h3>
+                    <p className="muted-sm">Укажите HTTPS-адрес туннеля (`docker logs hsse-tunnel`) или IP в вашей сети, чтобы открыть Диск с телефона или другого ПК.</p>
+                    <form className="row-gap" onSubmit={(e) => { e.preventDefault(); setApiBaseUrl(apiUrl); setApiUrl(getApiBaseUrl()); void refresh(); notify('ok', `API: ${getApiBaseUrl()}`); }}>
+                      <input className="input" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="https://xxxx.trycloudflare.com" />
+                      <button className="btn btn-outline">Сохранить</button>
+                      <button type="button" className="btn btn-outline" onClick={() => { const link = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(apiUrl)}`; void navigator.clipboard?.writeText(link); notify('ok', 'Ссылка скопирована'); }}>Копировать ссылку</button>
+                    </form>
+                  </div>
+
+                  <div className="panel">
                     <h3>Тарифы</h3>
                     <p className="muted-sm">Занято {stats?.usedFormatted ?? '0 B'} из {stats?.maxFormatted ?? '5.0 GB'}. В MVP переключение бесплатное.</p>
                     <div className="grid-auto">

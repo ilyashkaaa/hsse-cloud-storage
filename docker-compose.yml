@@ -82,3 +82,11 @@ services:
         condition: service_started
       storage-service:
         condition: service_started
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: hsse-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://storage-service:8082
+    depends_on:
+      - storage-service
