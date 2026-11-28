@@ -1,9 +1,9 @@
 import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check, Cloud, Download, Eye, FileText, Film, FolderOpen, HardDrive, Image as ImageIcon,
-  LogOut, Music, Play, RefreshCw, Search, Server, Trash2, Upload, User as UserIcon, X,
+  LogOut, Music, Play, RefreshCw, Search, Trash2, Upload, User as UserIcon, X,
 } from 'lucide-react';
-import { api, getApiBaseUrl, getSessionToken, setApiBaseUrl, setSessionToken } from './api';
+import { api, getSessionToken, setSessionToken } from './api';
 import { FileCategory, FileItem, StorageStats, Tariff, User } from './types';
 
 const CATEGORIES: { id: FileCategory; label: string }[] = [
@@ -50,8 +50,6 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authForm, setAuthForm] = useState({ username: '', email: '', password: '', telegram: '' });
-  const [showApi, setShowApi] = useState(false);
-  const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
 
   const [files, setFiles] = useState<FileItem[]>([]);
   const [stats, setStats] = useState<StorageStats | null>(null);
@@ -102,7 +100,7 @@ export default function App() {
   }, [refresh, syncUser]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPreview(null); setShowApi(false); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPreview(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -209,17 +207,7 @@ export default function App() {
       {!user ? (
         <main className="center-screen">
           <div className="auth-card">
-            <div className="row-between">
-              <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
-              <button type="button" className="icon-btn" onClick={() => setShowApi((v) => !v)} title="API"><Server size={16} /></button>
-            </div>
-
-            {showApi && (
-              <form className="row-gap" onSubmit={(e) => { e.preventDefault(); setApiBaseUrl(apiUrl); setApiUrl(getApiBaseUrl()); setShowApi(false); }}>
-                <input className="input" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} />
-                <button className="btn btn-outline">OK</button>
-              </form>
-            )}
+            <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
 
             <div className="tabs">
               <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={() => setAuthMode('login')}>Вход</button>
@@ -313,16 +301,6 @@ export default function App() {
                     </div>
                     <button className="btn btn-primary mt-12" disabled={busy}>Сохранить</button>
                   </form>
-
-                  <div className="panel">
-                    <h3>Подключение с другого устройства</h3>
-                    <p className="muted-sm">Укажите HTTPS-адрес туннеля (`docker logs hsse-tunnel`) или IP в вашей сети, чтобы открыть Диск с телефона или другого ПК.</p>
-                    <form className="row-gap" onSubmit={(e) => { e.preventDefault(); setApiBaseUrl(apiUrl); setApiUrl(getApiBaseUrl()); void refresh(); notify('ok', `API: ${getApiBaseUrl()}`); }}>
-                      <input className="input" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="https://xxxx.trycloudflare.com" />
-                      <button className="btn btn-outline">Сохранить</button>
-                      <button type="button" className="btn btn-outline" onClick={() => { const link = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(apiUrl)}`; void navigator.clipboard?.writeText(link); notify('ok', 'Ссылка скопирована'); }}>Копировать ссылку</button>
-                    </form>
-                  </div>
 
                   <div className="panel">
                     <h3>Тарифы</h3>

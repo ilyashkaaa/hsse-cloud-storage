@@ -83,10 +83,14 @@ services:
       storage-service:
         condition: service_started
 
+  # Для постоянного домена (Named Tunnel): задайте TUNNEL_TOKEN в .env
+  # и замените command на: tunnel --no-autoupdate run
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: hsse-tunnel
     restart: unless-stopped
+    env_file:
+      - .env
     command: tunnel --no-autoupdate --url http://storage-service:8082
     depends_on:
       - storage-service
