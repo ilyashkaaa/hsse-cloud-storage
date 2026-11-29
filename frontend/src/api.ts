@@ -89,6 +89,47 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+function postBinaryWithProgress<T>(
+  path: string,
+  body: Blob,
+  onLoaded: (loadedBytes: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${getApiBaseUrl()}${path}`);
+    xhr.timeout = 120_000;
+    const token = getSessionToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onLoaded(e.loaded);
+    };
+    xhr.onerror = () => reject(new Error('Не удалось подключиться к серверу'));
+    xhr.ontimeout = () => reject(new Error('Сервер не отвечает (превышен таймаут ожидания)'));
+    xhr.onload = () => {
+      if (xhr.status === 401) setSessionToken(null);
+      let data: unknown = null;
+      if (xhr.responseText) {
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {
+          data = { message: xhr.responseText };
+        }
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const msg =
+          (data as { message?: string })?.message || `Ошибка сервера (HTTP ${xhr.status})`;
+        reject(new Error(msg));
+        return;
+      }
+      onLoaded(body.size);
+      resolve(data as T);
+    };
+    xhr.send(body);
+  });
+}
+
 export const api = {
   register(payload: {
     username: string;
@@ -153,7 +194,7 @@ export const api = {
 
   async uploadFile(
     file: File,
-    onProgress?: (percent: number) => void,
+    onLoadedBytes?: (loadedBytes: number) => void,
     maxFileBytes: number = MAX_FILE_SIZE_BYTES,
   ): Promise<FileItem> {
     if (file.size > maxFileBytes) {
@@ -166,18 +207,15 @@ export const api = {
 
     const contentType = file.type || 'application/octet-stream';
     if (file.size <= MULTIPART_THRESHOLD) {
-      onProgress?.(10);
       const q = new URLSearchParams({
         fileName: file.name,
         contentType,
       });
-      const res = await request<FileItem>(`/api/v1/files/upload?${q.toString()}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file,
-      });
-      onProgress?.(100);
-      return res;
+      return postBinaryWithProgress<FileItem>(
+        `/api/v1/files/upload?${q.toString()}`,
+        file,
+        (loaded) => onLoadedBytes?.(loaded),
+      );
     }
 
     const init = await request<{
@@ -196,40 +234,31 @@ export const api = {
     const partSize = init.partSize || MULTIPART_THRESHOLD;
     const totalParts = Math.ceil(file.size / partSize);
 
-    try {
-      for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-        const start = (partNumber - 1) * partSize;
-        const end = Math.min(file.size, start + partSize);
-        const chunk = file.slice(start, end);
+    for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+      const start = (partNumber - 1) * partSize;
+      const end = Math.min(file.size, start + partSize);
+      const chunk = file.slice(start, end);
 
-        const q = new URLSearchParams({
-          uploadId: init.uploadId,
-          partNumber: String(partNumber),
-        });
-        await request(`/api/v1/files/multipart/${init.fileId}/part?${q.toString()}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: chunk,
-        });
-        onProgress?.(Math.round((partNumber / totalParts) * 98));
-      }
-
-      const done = await request<FileItem>(
-        `/api/v1/files/multipart/${init.fileId}/complete`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ uploadId: init.uploadId }),
-        },
+      const q = new URLSearchParams({
+        uploadId: init.uploadId,
+        partNumber: String(partNumber),
+      });
+      await postBinaryWithProgress(
+        `/api/v1/files/multipart/${init.fileId}/part?${q.toString()}`,
+        chunk,
+        (loaded) => onLoadedBytes?.(start + loaded),
       );
-      onProgress?.(100);
-      return done;
-    } catch (err) {
-      await request(
-        `/api/v1/files/multipart/${init.fileId}?uploadId=${encodeURIComponent(init.uploadId)}`,
-        { method: 'DELETE' },
-      ).catch(() => {});
-      throw err;
     }
+
+    const done = await request<FileItem>(
+      `/api/v1/files/multipart/${init.fileId}/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ uploadId: init.uploadId }),
+      },
+    );
+    onLoadedBytes?.(file.size);
+    return done;
   },
 
   deleteFile(fileId: string): Promise<{ id: string; status: string }> {

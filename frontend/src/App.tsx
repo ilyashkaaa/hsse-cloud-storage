@@ -24,6 +24,25 @@ const fmtBytes = (b: number) => {
   return `${v.toFixed(1)} ${u[i]}`;
 };
 
+const fmtEta = (sec: number | null) => {
+  if (sec === null) return 'Расчёт времени...';
+  if (sec < 60) return `Осталось ~${sec} сек`;
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return `Осталось ~${m} мин ${s} сек`;
+  const h = Math.floor(m / 60);
+  return `Осталось ~${h} ч ${m % 60} мин`;
+};
+
+interface UploadState {
+  fileName: string;
+  fileIndex: number;
+  totalFiles: number;
+  uploadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  etaSeconds: number | null;
+}
+
 const extOf = (n: string) => {
   const d = n.lastIndexOf('.');
   return d >= 0 && d < n.length - 1 ? n.slice(d + 1, d + 6).toUpperCase() : 'FILE';
@@ -60,7 +79,7 @@ export default function App() {
   const [cat, setCat] = useState<FileCategory>('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [upload, setUpload] = useState<UploadState | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [preview, setPreview] = useState<FileItem | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
@@ -132,15 +151,35 @@ export default function App() {
 
   async function onUpload(list: FileList | null) {
     if (!list?.length) return;
-    setProgress(0);
+    const arr = Array.from(list);
+    const totalBytes = arr.reduce((sum, f) => sum + f.size, 0);
+    const startedAt = Date.now();
+    let donePrev = 0;
+
+    const pushProgress = (fileName: string, fileIndex: number, loadedInFile: number) => {
+      const uploadedBytes = Math.min(totalBytes, donePrev + loadedInFile);
+      const percent = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : 100;
+      const elapsedSec = (Date.now() - startedAt) / 1000;
+      const speed = elapsedSec >= 0.35 && uploadedBytes > 0 ? uploadedBytes / elapsedSec : 0;
+      const etaSeconds = speed > 0 && uploadedBytes < totalBytes
+        ? Math.max(1, Math.ceil((totalBytes - uploadedBytes) / speed))
+        : null;
+      setUpload({ fileName, fileIndex, totalFiles: arr.length, uploadedBytes, totalBytes, percent, etaSeconds });
+    };
+
     try {
-      for (const f of Array.from(list)) await api.uploadFile(f, setProgress, maxFileBytes);
+      for (let i = 0; i < arr.length; i++) {
+        const f = arr[i];
+        pushProgress(f.name, i + 1, 0);
+        await api.uploadFile(f, (loaded) => pushProgress(f.name, i + 1, loaded), maxFileBytes);
+        donePrev += f.size;
+      }
       await refresh();
-      notify('ok', list.length === 1 ? `Загружен: ${list[0].name}` : `Загружено: ${list.length}`);
+      notify('ok', arr.length === 1 ? `Загружен: ${arr[0].name}` : `Загружено: ${arr.length}`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Ошибка загрузки');
     } finally {
-      setProgress(null);
+      setUpload(null);
     }
   }
 
@@ -243,8 +282,8 @@ export default function App() {
 
             <label className="btn btn-primary full-w">
               <Upload size={16} />
-              <span>{progress !== null ? `Загрузка ${progress}%` : 'Загрузить файл'}</span>
-              <input type="file" multiple hidden disabled={progress !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
+              <span>{upload ? `Загрузка ${upload.percent}%` : 'Загрузить файл'}</span>
+              <input type="file" multiple hidden disabled={upload !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
             </label>
 
             <nav className="nav">
@@ -274,7 +313,7 @@ export default function App() {
               {tab === 'files' ? (
                 <div className="search-box">
                   <Search size={16} />
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Поиск файлов (до ${maxFileLabel})...`} />
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск файлов..." />
                   {search && <button className="clear-btn" onClick={() => setSearch('')}><X size={14} /></button>}
                 </div>
               ) : <h2 className="page-title">Профиль и тарифы</h2>}
@@ -304,7 +343,7 @@ export default function App() {
 
                   <div className="panel">
                     <h3>Тарифы</h3>
-                    <p className="muted-sm">Занято {stats?.usedFormatted ?? '0 B'} из {stats?.maxFormatted ?? '5.0 GB'}. В MVP переключение бесплатное.</p>
+                    <p className="muted-sm">Занято {stats?.usedFormatted ?? '0 B'} из {stats?.maxFormatted ?? '5.0 GB'}.</p>
                     <div className="grid-auto">
                       {tariffs.map((t) => {
                         const active = user.tariffId === t.id;
@@ -358,6 +397,25 @@ export default function App() {
               )}
             </section>
           </main>
+        </div>
+      )}
+
+      {upload && (
+        <div className="upload-panel">
+          <div className="row-between">
+            <strong className="upload-name" title={upload.fileName}>
+              {upload.totalFiles > 1 ? `Загрузка (${upload.fileIndex}/${upload.totalFiles}): ` : 'Загрузка: '}
+              {upload.fileName}
+            </strong>
+            <span className="upload-pct">{upload.percent}%</span>
+          </div>
+          <div className="quota-track">
+            <div className="quota-fill" style={{ width: `${upload.percent}%` }} />
+          </div>
+          <div className="row-between muted-xs">
+            <span>{fmtBytes(upload.uploadedBytes)} из {fmtBytes(upload.totalBytes)}</span>
+            <span>{fmtEta(upload.etaSeconds)}</span>
+          </div>
         </div>
       )}
 
