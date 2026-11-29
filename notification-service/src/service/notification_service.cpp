@@ -75,30 +75,68 @@ bool NotificationService::parseJson(const Json::Value& root,
   return true;
 }
 
-std::string NotificationService::formatTelegramMessage(
-    const NotificationDto& dto) const {
-  std::ostringstream msg;
-  msg << "🔔 <b>Уведомление Cloud Storage</b>\n\n"
-      << "📌 <b>Событие:</b> " << dto.eventType << "\n"
-      << "🆔 <b>Event ID:</b> <code>" << dto.eventId << "</code>\n";
+namespace {
 
-  if (!dto.eventInfo.actualSize.empty() || !dto.eventInfo.maxSize.empty()) {
-    msg << "💾 <b>Хранилище:</b> " << dto.eventInfo.actualSize << " из "
-        << dto.eventInfo.maxSize << "\n";
-  }
-  if (!dto.timestamp.empty()) {
-    msg << "⏰ <b>Время:</b> " << dto.timestamp << "\n";
-  }
+struct EventTheme {
+  const char* emoji;
+  const char* badge;
+  const char* title;
+  const char* subtitle;
+  const char* accent;
+  const char* badgeBg;
+  const char* ctaLabel;
+};
 
-  if (dto.eventType == "user_registered") {
-    msg << "\n🎉 Добро пожаловать в Cloud Storage!";
-  } else {
-    msg << "\nПожалуйста, освободите место или смените тариф!";
+EventTheme resolveTheme(std::string eventType) {
+  for (auto& c : eventType) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
-  return msg.str();
+  if (eventType == "user_registered") {
+    return {"👋",
+            "НОВЫЙ АККАУНТ",
+            "Добро пожаловать в HSSE Диск",
+            "Аккаунт создан. Загружайте файлы, смотрите видео и слушайте музыку прямо в браузере.",
+            "#0061FF",
+            "#EEF4FF",
+            "Открыть HSSE Диск →"};
+  }
+  if (eventType == "tariff_changed") {
+    return {"✅",
+            "ТАРИФ ОБНОВЛЁН",
+            "Тариф успешно изменён",
+            "Новый лимит хранилища и размер файла уже активны в вашем аккаунте.",
+            "#059669",
+            "#ECFDF5",
+            "Перейти к файлам →"};
+  }
+  if (eventType == "storage_warning") {
+    return {"⚠️",
+            "ВНИМАНИЕ",
+            "Хранилище почти заполнено",
+            "Свободное место подходит к концу. Освободите память или перейдите на более вместительный тариф.",
+            "#D97706",
+            "#FFFBEB",
+            "Управлять в Telegram-боте →"};
+  }
+  if (eventType == "storage_full") {
+    return {"🚨",
+            "ЛИМИТ ИСЧЕРПАН",
+            "Недостаточно места на Диске",
+            "Загрузка отклонена: превышена квота тарифа. Удалите лишние файлы или смените тариф.",
+            "#DC2626",
+            "#FFF1F2",
+            "Увеличить тариф →"};
+  }
+  return {"🔔",
+          "УВЕДОМЛЕНИЕ",
+          "Событие облачного хранилища",
+          "Автоматическое уведомление о состоянии вашего облачного диска.",
+          "#2563EB",
+          "#EFF6FF",
+          "Открыть HSSE Диск →"};
 }
 
-static double parseStorageToMegabytes(const std::string& str) {
+double parseStorageToMegabytes(const std::string& str) {
   try {
     double val = 0.0;
     std::string unit;
@@ -116,14 +154,10 @@ static double parseStorageToMegabytes(const std::string& str) {
       for (auto& c : unit) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       }
-      if (unit.find("tb") != std::string::npos)
-        return val * 1024.0 * 1024.0;
-      if (unit.find("gb") != std::string::npos)
-        return val * 1024.0;
-      if (unit.find("mb") != std::string::npos)
-        return val;
-      if (unit.find("kb") != std::string::npos)
-        return val / 1024.0;
+      if (unit.find("tb") != std::string::npos) return val * 1024.0 * 1024.0;
+      if (unit.find("gb") != std::string::npos) return val * 1024.0;
+      if (unit.find("mb") != std::string::npos) return val;
+      if (unit.find("kb") != std::string::npos) return val / 1024.0;
       return val;
     }
   } catch (...) {
@@ -131,18 +165,65 @@ static double parseStorageToMegabytes(const std::string& str) {
   return 0.0;
 }
 
+double computeUsagePercent(const NotificationDto& dto) {
+  double maxMb = parseStorageToMegabytes(dto.eventInfo.maxSize);
+  double actualMb = parseStorageToMegabytes(dto.eventInfo.actualSize);
+  if (maxMb > 0.0 && !dto.eventInfo.actualSize.empty() && actualMb >= 0.0) {
+    double pct = (actualMb / maxMb) * 100.0;
+    if (pct > 100.0) pct = 100.0;
+    if (pct < 0.0) pct = 0.0;
+    return pct;
+  }
+  return 0.0;
+}
+
+std::string buildTextProgressBar(double pct) {
+  int filled = static_cast<int>((pct + 5.0) / 10.0);
+  if (filled < 0) filled = 0;
+  if (filled > 10) filled = 10;
+  std::string bar = "[";
+  for (int i = 0; i < 10; ++i) {
+    bar += (i < filled) ? "█" : "░";
+  }
+  bar += "] ";
+  std::ostringstream oss;
+  oss << bar << std::fixed << std::setprecision(1) << pct << "%";
+  return oss.str();
+}
+
+}  // namespace
+
+std::string NotificationService::formatTelegramMessage(
+    const NotificationDto& dto) const {
+  EventTheme theme = resolveTheme(dto.eventType);
+  double pct = computeUsagePercent(dto);
+
+  std::ostringstream msg;
+  msg << theme.emoji << " <b>HSSE Диск · " << theme.title << "</b>\n"
+      << "<i>" << theme.subtitle << "</i>\n\n";
+
+  if (!dto.eventInfo.actualSize.empty() || !dto.eventInfo.maxSize.empty()) {
+    msg << "💾 <b>Хранилище:</b> " << dto.eventInfo.actualSize << " из "
+        << dto.eventInfo.maxSize << "\n"
+        << "<code>" << buildTextProgressBar(pct) << "</code>\n\n";
+  }
+
+  msg << "<blockquote>"
+      << "📌 <b>Событие:</b> <code>" << dto.eventType << "</code>\n"
+      << "🆔 <b>ID:</b> <code>" << dto.eventId << "</code>";
+  if (!dto.timestamp.empty()) {
+    msg << "\n⏰ <b>Время:</b> " << dto.timestamp;
+  }
+  msg << "</blockquote>";
+  return msg.str();
+}
+
 std::string NotificationService::formatHtmlEmail(
     const NotificationDto& dto) const {
   std::ifstream file(templatePath_);
-  if (!file.is_open()) {
-    file.open("notification-service/" + templatePath_);
-  }
-  if (!file.is_open()) {
-    file.open("../" + templatePath_);
-  }
-  if (!file.is_open()) {
-    file.open("../notification-service/" + templatePath_);
-  }
+  if (!file.is_open()) file.open("notification-service/" + templatePath_);
+  if (!file.is_open()) file.open("../" + templatePath_);
+  if (!file.is_open()) file.open("../notification-service/" + templatePath_);
 
   std::string html;
   if (file.is_open()) {
@@ -151,31 +232,29 @@ std::string NotificationService::formatHtmlEmail(
     html = ss.str();
   } else {
     html =
-        "<!DOCTYPE html><html><body><h2>Cloud Storage Notification</h2>"
-        "<p>{{EVENT_TYPE}}</p>"
+        "<!DOCTYPE html><html><body><h2>{{TITLE}}</h2>"
+        "<p>{{SUBTITLE}}</p>"
         "<p>User: {{USER_ID}}</p>"
         "<p>Storage: <b>{{ACTUAL_SIZE}}</b> / {{MAX_SIZE}}</p>"
-        "<p>Event ID: {{EVENT_ID}}</p>"
+        "<p>Event: {{EVENT_TYPE}} ({{EVENT_ID}})</p>"
         "<p>Time: {{TIMESTAMP}}</p>"
         "</body></html>";
   }
 
-  double actualMb = parseStorageToMegabytes(dto.eventInfo.actualSize);
-  double maxMb = parseStorageToMegabytes(dto.eventInfo.maxSize);
-  double usagePercent = 95.00;
-  if (maxMb > 0.0 && !dto.eventInfo.actualSize.empty() && actualMb >= 0.0) {
-    usagePercent = (actualMb / maxMb) * 100.0;
-    if (usagePercent > 100.0) {
-      usagePercent = 100.0;
-    }
-    if (usagePercent < 0.0) {
-      usagePercent = 0.0;
-    }
-  }
+  EventTheme theme = resolveTheme(dto.eventType);
+  double usagePercent = computeUsagePercent(dto);
 
   std::ostringstream pctStream;
-  pctStream << std::fixed << std::setprecision(2) << usagePercent;
+  pctStream << std::fixed << std::setprecision(1) << usagePercent;
   std::string percentStr = pctStream.str();
+
+  int barWidth = static_cast<int>(usagePercent);
+  if (usagePercent > 0.0 && barWidth < 2) barWidth = 2;
+
+  std::string targetUrl = botUrl_.empty() ? "https://t.me/hsse_cloud_storage_bot" : botUrl_;
+  if (targetUrl.find("?start=") == std::string::npos) {
+    targetUrl += "?start=" + (!dto.eventId.empty() ? dto.eventId : "storage_manage");
+  }
 
   auto replaceAll = [&](const std::string& from, const std::string& to) {
     size_t pos = 0;
@@ -185,16 +264,15 @@ std::string NotificationService::formatHtmlEmail(
     }
   };
 
-  std::string targetUrl = botUrl_;
-  if (targetUrl.empty()) {
-    targetUrl = "https://t.me/hsse_cloud_storage_bot";
-  }
-  if (targetUrl.find("?start=") == std::string::npos) {
-    std::string startParam =
-        !dto.eventId.empty() ? dto.eventId : "storage_manage";
-    targetUrl += "?start=" + startParam;
-  }
-
+  replaceAll("{{ACCENT_COLOR}}", theme.accent);
+  replaceAll("{{BADGE_BG}}", theme.badgeBg);
+  replaceAll("{{BADGE_TEXT}}", theme.badge);
+  replaceAll("{{TITLE}}", theme.title);
+  replaceAll("{{SUBTITLE}}", theme.subtitle);
+  replaceAll("{{CTA_LABEL}}", theme.ctaLabel);
+  replaceAll("{{CTA_URL}}", targetUrl);
+  replaceAll("{{DASHBOARD_URL}}", targetUrl);
+  replaceAll("{{PROGRESS_PCT}}", std::to_string(barWidth));
   replaceAll("{{EVENT_TYPE}}", dto.eventType);
   replaceAll("{{EVENT_ID}}", dto.eventId);
   replaceAll("{{USER_ID}}", dto.user.userId);
@@ -202,7 +280,6 @@ std::string NotificationService::formatHtmlEmail(
   replaceAll("{{MAX_SIZE}}", dto.eventInfo.maxSize);
   replaceAll("{{TIMESTAMP}}", dto.timestamp);
   replaceAll("{{USAGE_PERCENT}}", percentStr);
-  replaceAll("{{DASHBOARD_URL}}", targetUrl);
 
   return html;
 }
@@ -215,9 +292,9 @@ bool NotificationService::processNotification(const NotificationDto& dto) {
 
   bool emailOk = true;
   if (!dto.user.email.empty()) {
-    std::string subject = "[Cloud Storage] Уведомление: " + dto.eventType;
-    emailOk =
-        smtpClient_->sendEmail(dto.user.email, subject, formatHtmlEmail(dto));
+    EventTheme theme = resolveTheme(dto.eventType);
+    std::string subject = std::string("[HSSE Диск] ") + theme.title;
+    emailOk = smtpClient_->sendEmail(dto.user.email, subject, formatHtmlEmail(dto));
   }
 
   if (repository_) {

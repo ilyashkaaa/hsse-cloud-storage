@@ -279,7 +279,7 @@ Json::Value saveFileRow(PgClient& pg, const AuthUser& u, const std::string& id,
       "file_count = storage_stats.file_count + 1, last_synced_at = now()",
       {u.id, std::to_string(size)});
   if (u.maxData > 0 && usedBefore + size >= static_cast<long long>(u.maxData * 0.80)) {
-    notifyQuotaAsync(notifUrl, u, "STORAGE_WARNING", usedBefore + size);
+    notifyQuotaAsync(notifUrl, u, "storage_warning", usedBefore + size);
   }
   Json::Value f;
   f["id"] = id;
@@ -305,7 +305,7 @@ bool checkQuota(const AuthUser& u, long long used, long long incoming,
     return false;
   }
   if (used + incoming > u.maxData) {
-    notifyQuotaAsync(notifUrl, u, "STORAGE_FULL", used + incoming);
+    notifyQuotaAsync(notifUrl, u, "storage_full", used + incoming);
     cb(errResp(drogon::k413RequestEntityTooLarge, "Превышена квота тарифа " + u.tariffName));
     return false;
   }
@@ -419,6 +419,7 @@ void DriveController::changeTariff(const drogon::HttpRequestPtr& req, Cb&& cb) {
   }
   pg_->query("UPDATE users SET tariff_id = $1::uuid WHERE id = $2::uuid", {tid, u->id});
   auto refreshed = loadUser(*pg_, "WHERE u.id = $1::uuid", u->id).value_or(*u);
+  notifyQuotaAsync(notificationUrl_, refreshed, "tariff_changed", used);
   Json::Value out;
   out["user"] = userJson(refreshed);
   out["stats"] = statsJson(*pg_, refreshed);
