@@ -1,4 +1,4 @@
-import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check, ChevronRight, Cloud, CreditCard, Download, Eye, FileText, Film, Folder, FolderInput,
   FolderOpen, FolderPlus, HardDrive, Image as ImageIcon, LogOut, Moon, Music, Pencil, Play,
@@ -83,6 +83,7 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [dropTargetId, setDropTargetId] = useState<string | null | undefined>(undefined);
   const [preview, setPreview] = useState<FileItem | null>(null);
@@ -516,15 +517,20 @@ export default function App() {
         >
           {dragOver && <div className="drop-overlay"><div className="drop-box"><Upload size={34} /><p>Отпустите файлы до {maxFileLabel}</p></div></div>}
 
-          <aside className="sidebar">
+          <aside className={`sidebar ${tab === 'profile' ? 'sidebar-profile' : ''}`}>
             <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
 
             <div className="sidebar-actions">
-              <label className="btn btn-primary full-w">
+              <button
+                type="button"
+                className="btn btn-primary full-w"
+                disabled={upload !== null}
+                onClick={() => fileInput.current?.click()}
+              >
                 <Upload size={16} />
                 <span>{upload ? `Загрузка ${upload.percent}%` : 'Загрузить файл'}</span>
-                <input type="file" multiple hidden disabled={upload !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
-              </label>
+              </button>
+              <input ref={fileInput} type="file" multiple hidden disabled={upload !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
               <button
                 type="button"
                 className="btn btn-outline full-w"
@@ -539,11 +545,12 @@ export default function App() {
               </button>
             </div>
 
-            <nav className="nav">
+            <nav className="nav" aria-label="Разделы диска">
               {CATEGORIES.map((c) => (
                 <button
                   key={c.id}
                   className={`nav-item ${tab === 'files' && cat === c.id ? 'active' : ''}`}
+                  aria-current={tab === 'files' && cat === c.id ? 'true' : undefined}
                   onClick={() => {
                     setTab('files');
                     setCat(c.id);
@@ -554,7 +561,7 @@ export default function App() {
                 </button>
               ))}
               <div className="nav-sep" />
-              <button className={`nav-item ${tab === 'profile' ? 'active' : ''}`} onClick={() => setTab('profile')}>
+              <button className={`nav-item ${tab === 'profile' ? 'active' : ''}`} aria-current={tab === 'profile' ? 'true' : undefined} onClick={() => setTab('profile')}>
                 <UserIcon size={16} className="cat-profile" /><span>Профиль и тариф</span>
               </button>
             </nav>
@@ -574,12 +581,12 @@ export default function App() {
               {tab === 'files' ? (
                 <div className="search-box">
                   <Search size={16} />
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск файлов..." />
-                  {search && <button className="clear-btn" onClick={() => setSearch('')}><X size={14} /></button>}
+                  <input type="search" aria-label="Поиск файлов" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск файлов..." />
+                  {search && <button className="clear-btn" aria-label="Очистить поиск" onClick={() => setSearch('')}><X size={14} /></button>}
                 </div>
               ) : <h2 className="page-title">Профиль и тарифы</h2>}
 
-              <div className="row-gap">
+              <div className="row-gap topbar-actions">
                 <button
                   type="button"
                   className="icon-btn"
@@ -589,13 +596,14 @@ export default function App() {
                   {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 </button>
                 <button className="icon-btn" onClick={() => void refresh()} title="Обновить"><RefreshCw size={16} className={busy ? 'spin' : ''} /></button>
-                <div className="user-pill" onClick={() => setTab('profile')}>
-                  <span className="avatar">{user.username[0].toUpperCase()}</span>
-                  <span>{user.username}</span>
+                <div className="user-pill">
+                  <button className="profile-button" aria-label="Открыть профиль" onClick={() => setTab('profile')}>
+                    <span className="avatar">{user.username[0].toUpperCase()}</span>
+                    <span className="user-name">{user.username}</span>
+                  </button>
                   <button
                     className="icon-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={() => {
                       void api.logout().then(() => {
                         setUser(null); setFiles([]); setFolders([]); setCurrentFolderId(null);
                         setStats(null); setPreview(null); setFolderModal(null); setMoveModal(null); setCheckout(null);
@@ -687,7 +695,12 @@ export default function App() {
               ) : visibleFolders.length === 0 && visible.length === 0 ? (
                 <div className="empty-box">
                   <FolderOpen size={36} />
-                  <p>{search ? 'Ничего не найдено' : `Перетащите файлы до ${maxFileLabel}, нажмите «Загрузить файл» или создайте папку`}</p>
+                  <p>{search ? 'Ничего не найдено' : (
+                    <>
+                      <span className="drag-hint">{`Перетащите файлы до ${maxFileLabel}, нажмите «Загрузить файл» или создайте папку.`}</span>
+                      <span className="touch-hint">{`Загрузите файл до ${maxFileLabel} или создайте папку.`}</span>
+                    </>
+                  )}</p>
                 </div>
               ) : (
                 <div className="file-grid">
@@ -712,7 +725,7 @@ export default function App() {
                         <Folder size={42} strokeWidth={1.7} />
                       </div>
                       <div className="card-info">
-                        <div className="card-title" title={folder.name}>{folder.name}</div>
+                        <button type="button" className="card-title folder-title" title={folder.name}>{folder.name}</button>
                         <div className="card-sub">{folderSummary(folder.id)}</div>
                       </div>
                       <div className="card-actions" onClick={(e) => e.stopPropagation()}>
@@ -786,7 +799,7 @@ export default function App() {
           <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <strong>{folderModal.mode === 'create' ? 'Новая папка' : 'Переименовать папку'}</strong>
-              <button className="icon-btn" onClick={() => setFolderModal(null)}><X size={18} /></button>
+              <button className="icon-btn" aria-label="Закрыть" onClick={() => setFolderModal(null)}><X size={18} /></button>
             </div>
             <form className="modal-body stack" onSubmit={onSubmitFolderModal}>
               <input
@@ -814,7 +827,7 @@ export default function App() {
           <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <strong>Переместить: {moveModal.kind === 'file' ? moveModal.item.fileName : moveModal.item.name}</strong>
-              <button className="icon-btn" onClick={() => setMoveModal(null)}><X size={18} /></button>
+              <button className="icon-btn" aria-label="Закрыть" onClick={() => setMoveModal(null)}><X size={18} /></button>
             </div>
             <div className="modal-body">
               <div className="move-list">
@@ -832,7 +845,7 @@ export default function App() {
                       key={t.id}
                       type="button"
                       className={`move-opt ${isCurrent ? 'active' : ''}`}
-                      style={{ paddingLeft: `${12 + t.depth * 18}px` }}
+                      style={{ paddingLeft: `min(${12 + t.depth * 18}px, 25%)` }}
                       onClick={() => void moveEntry(moveModal.kind, moveModal.item.id, t.id)}
                     >
                       <Folder size={15} /> {t.name}
@@ -855,7 +868,7 @@ export default function App() {
                   : `Оформление тарифа «${checkout.tariff.name}»`}
               </strong>
               {checkout.step !== 'paying' && (
-                <button className="icon-btn" onClick={() => setCheckout(null)}><X size={18} /></button>
+                <button className="icon-btn" aria-label="Закрыть" onClick={() => setCheckout(null)}><X size={18} /></button>
               )}
             </div>
 
@@ -1026,12 +1039,12 @@ export default function App() {
               <strong>{preview.fileName}</strong>
               <div className="row-gap">
                 <a className="btn btn-outline" href={api.getStreamUrl(preview.id)} download={preview.fileName}><Download size={14} /> Скачать</a>
-                <button className="icon-btn" onClick={() => setPreview(null)}><X size={18} /></button>
+                <button className="icon-btn" aria-label="Закрыть" onClick={() => setPreview(null)}><X size={18} /></button>
               </div>
             </div>
             <div className="modal-body">
               {catOf(preview) === 'image' && <img src={api.getStreamUrl(preview.id)} alt={preview.fileName} className="media-el" />}
-              {catOf(preview) === 'video' && <video src={api.getStreamUrl(preview.id)} controls autoPlay className="media-el" />}
+              {catOf(preview) === 'video' && <video src={api.getStreamUrl(preview.id)} controls autoPlay playsInline className="media-el" />}
               {catOf(preview) === 'audio' && <audio src={api.getStreamUrl(preview.id)} controls autoPlay className="full-w" />}
               {catOf(preview) === 'document' && (
                 previewText !== null ? <pre className="text-preview">{previewText}</pre>
