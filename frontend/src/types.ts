@@ -29,9 +29,18 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface FolderItem {
+  id: string;
+  userId: string;
+  parentId: string | null;
+  name: string;
+  createdAt: string;
+}
+
 export interface FileItem {
   id: string;
   userId: string;
+  folderId: string | null;
   fileName: string;
   contentType: string;
   bucket: string;

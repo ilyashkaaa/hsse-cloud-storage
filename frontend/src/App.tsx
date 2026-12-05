@@ -1,10 +1,11 @@
 import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Check, Cloud, Download, Eye, FileText, Film, FolderOpen, HardDrive, Image as ImageIcon,
-  LogOut, Music, Play, RefreshCw, Search, Trash2, Upload, User as UserIcon, X,
+  Check, ChevronRight, Cloud, CreditCard, Download, Eye, FileText, Film, Folder, FolderInput,
+  FolderOpen, FolderPlus, HardDrive, Image as ImageIcon, LogOut, Moon, Music, Pencil, Play,
+  QrCode, RefreshCw, Search, ShieldCheck, Sun, Trash2, Upload, User as UserIcon, Wallet, X,
 } from 'lucide-react';
 import { api, getSessionToken, setSessionToken } from './api';
-import { FileCategory, FileItem, StorageStats, Tariff, User } from './types';
+import { FileCategory, FileItem, FolderItem, StorageStats, Tariff, User } from './types';
 
 const CATEGORIES: { id: FileCategory; label: string }[] = [
   { id: 'all', label: 'Все файлы' },
@@ -71,6 +72,8 @@ export default function App() {
   const [authForm, setAuthForm] = useState({ username: '', email: '', password: '', telegram: '' });
 
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [profile, setProfile] = useState({ username: '', telegramUsername: '' });
@@ -81,9 +84,30 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [dropTargetId, setDropTargetId] = useState<string | null | undefined>(undefined);
   const [preview, setPreview] = useState<FileItem | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
+  const [folderModal, setFolderModal] = useState<{ mode: 'create' | 'rename'; folder?: FolderItem; value: string } | null>(null);
+  const [moveModal, setMoveModal] = useState<{ kind: 'file'; item: FileItem } | { kind: 'folder'; item: FolderItem } | null>(null);
+  const [checkout, setCheckout] = useState<{
+    tariff: Tariff;
+    period: 'month' | 'year';
+    method: 'card' | 'sbp' | 'yoomoney';
+    cardNumber: string;
+    expiry: string;
+    cvc: string;
+    autoRenew: boolean;
+    step: 'form' | 'paying' | 'done';
+  } | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem('hsse_cloud_theme') === 'dark' ? 'dark' : 'light',
+  );
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('hsse_cloud_theme', theme);
+  }, [theme]);
 
   const notify = useCallback((type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -101,14 +125,25 @@ export default function App() {
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
-      const [f, s, t] = await Promise.all([api.listFiles(), api.getStorageStats(), api.getTariffs()]);
-      setFiles(f); setStats(s); setTariffs(t);
+      const [f, fl, s, t] = await Promise.all([
+        api.listFiles(),
+        api.listFolders(),
+        api.getStorageStats(),
+        api.getTariffs(),
+      ]);
+      setFiles(f); setFolders(fl); setStats(s); setTariffs(t);
     } catch (e) {
       notify('err', e instanceof Error ? e.message : 'Ошибка загрузки');
     } finally {
       setBusy(false);
     }
   }, [notify]);
+
+  useEffect(() => {
+    if (currentFolderId && !folders.some((f) => f.id === currentFolderId)) {
+      setCurrentFolderId(null);
+    }
+  }, [currentFolderId, folders]);
 
   useEffect(() => {
     if (!getSessionToken()) { setBooting(false); return; }
@@ -119,7 +154,14 @@ export default function App() {
   }, [refresh, syncUser]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPreview(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreview(null);
+        setFolderModal(null);
+        setMoveModal(null);
+        setCheckout((cur) => (cur?.step === 'paying' ? cur : null));
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -168,10 +210,11 @@ export default function App() {
     };
 
     try {
+      const targetFolder = cat === 'all' ? currentFolderId : null;
       for (let i = 0; i < arr.length; i++) {
         const f = arr[i];
         pushProgress(f.name, i + 1, 0);
-        await api.uploadFile(f, (loaded) => pushProgress(f.name, i + 1, loaded), maxFileBytes);
+        await api.uploadFile(f, (loaded) => pushProgress(f.name, i + 1, loaded), maxFileBytes, targetFolder);
         donePrev += f.size;
       }
       await refresh();
@@ -180,6 +223,88 @@ export default function App() {
       notify('err', err instanceof Error ? err.message : 'Ошибка загрузки');
     } finally {
       setUpload(null);
+    }
+  }
+
+  async function onSubmitFolderModal(e: FormEvent) {
+    e.preventDefault();
+    if (!folderModal) return;
+    const name = folderModal.value.trim();
+    if (!name) return;
+    setBusy(true);
+    try {
+      if (folderModal.mode === 'create') {
+        await api.createFolder(name, currentFolderId);
+        notify('ok', `Папка «${name}» создана`);
+      } else if (folderModal.folder) {
+        await api.updateFolder(folderModal.folder.id, { name });
+        notify('ok', `Переименовано в «${name}»`);
+      }
+      setFolderModal(null);
+      await refresh();
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Ошибка операции с папкой');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDeleteFolder(folder: FolderItem) {
+    const subFolders = folders.filter((f) => f.parentId === folder.id).length;
+    const subFiles = files.filter((f) => f.folderId === folder.id).length;
+    const prompt = subFolders + subFiles > 0
+      ? `Удалить папку «${folder.name}» вместе со всем содержимым?`
+      : `Удалить папку «${folder.name}»?`;
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    try {
+      await api.deleteFolder(folder.id);
+      if (currentFolderId === folder.id) setCurrentFolderId(folder.parentId);
+      await refresh();
+      notify('ok', `Папка «${folder.name}» удалена`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Ошибка удаления папки');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveEntry(kind: 'file' | 'folder', id: string, targetFolderId: string | null) {
+    if (kind === 'folder' && id === targetFolderId) return;
+    try {
+      if (kind === 'file') {
+        const cur = files.find((f) => f.id === id);
+        if ((cur?.folderId ?? null) === targetFolderId) return;
+        await api.updateFile(id, { folderId: targetFolderId });
+      } else {
+        const cur = folders.find((f) => f.id === id);
+        if ((cur?.parentId ?? null) === targetFolderId) return;
+        await api.updateFolder(id, { parentId: targetFolderId });
+      }
+      setMoveModal(null);
+      await refresh();
+      notify('ok', 'Перемещено');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Не удалось переместить');
+    }
+  }
+
+  function handleCardDragStart(e: DragEvent, kind: 'file' | 'folder', id: string) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-hsse-move', JSON.stringify({ kind, id }));
+  }
+
+  function handleDropOnTarget(e: DragEvent, targetFolderId: string | null) {
+    const raw = e.dataTransfer.getData('application/x-hsse-move');
+    setDropTargetId(undefined);
+    if (!raw) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      const { kind, id } = JSON.parse(raw) as { kind: 'file' | 'folder'; id: string };
+      void moveEntry(kind, id, targetFolderId);
+    } catch {
+      // ignore malformed payload
     }
   }
 
@@ -220,6 +345,19 @@ export default function App() {
   }
 
   async function onSwitchTariff(t: Tariff) {
+    if (t.price > 0) {
+      setCheckout({
+        tariff: t,
+        period: 'month',
+        method: 'card',
+        cardNumber: '4276 3800 1234 4242',
+        expiry: '12/28',
+        cvc: '424',
+        autoRenew: true,
+        step: 'form',
+      });
+      return;
+    }
     setBusy(true);
     try {
       const res = await api.changeTariff(t.id);
@@ -232,10 +370,91 @@ export default function App() {
     }
   }
 
+  async function onConfirmCheckout(e: FormEvent) {
+    e.preventDefault();
+    if (!checkout) return;
+    setCheckout((cur) => (cur ? { ...cur, step: 'paying' } : null));
+    try {
+      await new Promise((r) => window.setTimeout(r, 650));
+      const res = await api.changeTariff(checkout.tariff.id);
+      syncUser(res.user); setStats(res.stats);
+      setCheckout((cur) => (cur ? { ...cur, step: 'done' } : null));
+      notify('ok', `Тариф «${checkout.tariff.name}» (${checkout.tariff.maxFormatted}) подключён`);
+    } catch (err) {
+      setCheckout((cur) => (cur ? { ...cur, step: 'form' } : null));
+      notify('err', err instanceof Error ? err.message : 'Не удалось оплатить и сменить тариф');
+    }
+  }
+
+  const folderMap = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
+
+  const breadcrumbs = useMemo(() => {
+    const trail: FolderItem[] = [];
+    const seen = new Set<string>();
+    let cur = currentFolderId;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const item = folderMap.get(cur);
+      if (!item) break;
+      trail.unshift(item);
+      cur = item.parentId;
+    }
+    return trail;
+  }, [currentFolderId, folderMap]);
+
+  const visibleFolders = useMemo(() => {
+    if (cat !== 'all') return [];
+    const q = search.trim().toLowerCase();
+    return q
+      ? folders.filter((f) => f.name.toLowerCase().includes(q))
+      : folders.filter((f) => (f.parentId ?? null) === currentFolderId);
+  }, [folders, cat, search, currentFolderId]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return files.filter((f) => (cat === 'all' || catOf(f) === cat) && (!q || f.fileName.toLowerCase().includes(q)));
-  }, [files, cat, search]);
+    return files.filter((f) => {
+      if (cat !== 'all' && catOf(f) !== cat) return false;
+      if (q) return f.fileName.toLowerCase().includes(q);
+      if (cat === 'all') return (f.folderId ?? null) === currentFolderId;
+      return true;
+    });
+  }, [files, cat, search, currentFolderId]);
+
+  const moveTargets = useMemo(() => {
+    if (!moveModal) return [];
+    const excluded = new Set<string>();
+    if (moveModal.kind === 'folder') {
+      const stack = [moveModal.item.id];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        excluded.add(cur);
+        for (const f of folders) {
+          if (f.parentId === cur && !excluded.has(f.id)) stack.push(f.id);
+        }
+      }
+    }
+    const list: { id: string; name: string; depth: number }[] = [];
+    const walk = (parentId: string | null, depth: number) => {
+      for (const f of folders) {
+        if ((f.parentId ?? null) === parentId && !excluded.has(f.id)) {
+          list.push({ id: f.id, name: f.name, depth });
+          walk(f.id, depth + 1);
+        }
+      }
+    };
+    walk(null, 0);
+    return list;
+  }, [moveModal, folders]);
+
+  const folderSummary = (folderId: string) => {
+    const subF = folders.filter((x) => x.parentId === folderId).length;
+    const subFiles = files.filter((x) => x.folderId === folderId).length;
+    if (subF === 0 && subFiles === 0) return 'Пустая папка';
+    const parts: string[] = [];
+    if (subF > 0) parts.push(`${subF} пап.`);
+    if (subFiles > 0) parts.push(`${subFiles} файл.`);
+    return parts.join(' · ');
+  };
 
   if (booting) return <div className="center-screen"><div className="spinner" /></div>;
 
@@ -246,7 +465,17 @@ export default function App() {
       {!user ? (
         <main className="center-screen">
           <div className="auth-card">
-            <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
+            <div className="row-between">
+              <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
+              <button
+                type="button"
+                className="icon-btn"
+                title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              >
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+            </div>
 
             <div className="tabs">
               <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={() => setAuthMode('login')}>Вход</button>
@@ -271,24 +500,56 @@ export default function App() {
       ) : (
         <div
           className="drive-layout"
-          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragOver={(e) => {
+            if (Array.from(e.dataTransfer.types).includes('Files')) {
+              e.preventDefault();
+              setDragOver(true);
+            }
+          }}
           onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
-          onDrop={(e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setDragOver(false); void onUpload(e.dataTransfer.files); }}
+          onDrop={(e: DragEvent<HTMLDivElement>) => {
+            if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+            e.preventDefault();
+            setDragOver(false);
+            void onUpload(e.dataTransfer.files);
+          }}
         >
           {dragOver && <div className="drop-overlay"><div className="drop-box"><Upload size={34} /><p>Отпустите файлы до {maxFileLabel}</p></div></div>}
 
           <aside className="sidebar">
             <div className="brand"><span className="brand-badge"><Cloud size={18} /></span><span>HSSE Диск</span></div>
 
-            <label className="btn btn-primary full-w">
-              <Upload size={16} />
-              <span>{upload ? `Загрузка ${upload.percent}%` : 'Загрузить файл'}</span>
-              <input type="file" multiple hidden disabled={upload !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
-            </label>
+            <div className="sidebar-actions">
+              <label className="btn btn-primary full-w">
+                <Upload size={16} />
+                <span>{upload ? `Загрузка ${upload.percent}%` : 'Загрузить файл'}</span>
+                <input type="file" multiple hidden disabled={upload !== null} onChange={(e: ChangeEvent<HTMLInputElement>) => { void onUpload(e.target.files); e.target.value = ''; }} />
+              </label>
+              <button
+                type="button"
+                className="btn btn-outline full-w"
+                onClick={() => {
+                  setTab('files');
+                  setCat('all');
+                  setFolderModal({ mode: 'create', value: '' });
+                }}
+              >
+                <FolderPlus size={16} />
+                <span>Создать папку</span>
+              </button>
+            </div>
 
             <nav className="nav">
               {CATEGORIES.map((c) => (
-                <button key={c.id} className={`nav-item ${tab === 'files' && cat === c.id ? 'active' : ''}`} onClick={() => { setTab('files'); setCat(c.id); }}>
+                <button
+                  key={c.id}
+                  className={`nav-item ${tab === 'files' && cat === c.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setTab('files');
+                    setCat(c.id);
+                    if (c.id === 'all') setCurrentFolderId(null);
+                  }}
+                >
                   <CatIcon cat={c.id} size={16} /><span>{c.label}</span>
                 </button>
               ))}
@@ -319,16 +580,72 @@ export default function App() {
               ) : <h2 className="page-title">Профиль и тарифы</h2>}
 
               <div className="row-gap">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                >
+                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
                 <button className="icon-btn" onClick={() => void refresh()} title="Обновить"><RefreshCw size={16} className={busy ? 'spin' : ''} /></button>
                 <div className="user-pill" onClick={() => setTab('profile')}>
                   <span className="avatar">{user.username[0].toUpperCase()}</span>
                   <span>{user.username}</span>
-                  <button className="icon-btn" onClick={(e) => { e.stopPropagation(); void api.logout().then(() => { setUser(null); setFiles([]); setStats(null); setPreview(null); setTab('files'); }); }} title="Выйти"><LogOut size={15} /></button>
+                  <button
+                    className="icon-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void api.logout().then(() => {
+                        setUser(null); setFiles([]); setFolders([]); setCurrentFolderId(null);
+                        setStats(null); setPreview(null); setFolderModal(null); setMoveModal(null); setCheckout(null);
+                        setTab('files');
+                      });
+                    }}
+                    title="Выйти"
+                  >
+                    <LogOut size={15} />
+                  </button>
                 </div>
               </div>
             </header>
 
             <section className="content">
+              {tab === 'files' && cat === 'all' && (
+                <div className="folder-bar">
+                  <div className="breadcrumbs">
+                    <button
+                      type="button"
+                      className={`crumb-btn ${currentFolderId === null ? 'active' : ''} ${dropTargetId === null ? 'drop-target' : ''}`}
+                      onClick={() => { setSearch(''); setCurrentFolderId(null); }}
+                      onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-hsse-move')) { e.preventDefault(); setDropTargetId(null); } }}
+                      onDragLeave={() => setDropTargetId(undefined)}
+                      onDrop={(e) => handleDropOnTarget(e, null)}
+                    >
+                      Все файлы
+                    </button>
+                    {breadcrumbs.map((b, idx) => {
+                      const isLast = idx === breadcrumbs.length - 1;
+                      return (
+                        <span key={b.id} className="row-gap">
+                          <ChevronRight size={14} />
+                          <button
+                            type="button"
+                            className={`crumb-btn ${isLast ? 'active' : ''} ${dropTargetId === b.id ? 'drop-target' : ''}`}
+                            onClick={() => { setSearch(''); setCurrentFolderId(b.id); }}
+                            onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-hsse-move')) { e.preventDefault(); setDropTargetId(b.id); } }}
+                            onDragLeave={() => setDropTargetId(undefined)}
+                            onDrop={(e) => handleDropOnTarget(e, b.id)}
+                          >
+                            {b.name}
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {tab === 'profile' ? (
                 <div className="stack">
                   <form className="panel" onSubmit={onSaveProfile}>
@@ -359,7 +676,7 @@ export default function App() {
                               <li><Check size={14} /> Файл до {fileCap} и медиаплеер</li>
                             </ul>
                             <button type="button" className={`btn ${active ? 'btn-outline' : 'btn-primary'}`} disabled={active || busy} onClick={() => void onSwitchTariff(t)}>
-                              {active ? 'Текущий тариф' : 'Выбрать бесплатно'}
+                              {active ? 'Текущий тариф' : t.price > 0 ? `Подключить за ${t.price} ₽` : 'Перейти на Free'}
                             </button>
                           </div>
                         );
@@ -367,14 +684,56 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-              ) : visible.length === 0 ? (
-                <div className="empty-box"><FolderOpen size={36} /><p>{search ? 'Ничего не найдено' : `Перетащите файлы до ${maxFileLabel} или нажмите «Загрузить файл»`}</p></div>
+              ) : visibleFolders.length === 0 && visible.length === 0 ? (
+                <div className="empty-box">
+                  <FolderOpen size={36} />
+                  <p>{search ? 'Ничего не найдено' : `Перетащите файлы до ${maxFileLabel}, нажмите «Загрузить файл» или создайте папку`}</p>
+                </div>
               ) : (
                 <div className="file-grid">
+                  {visibleFolders.map((folder) => (
+                    <article
+                      key={folder.id}
+                      className={`file-card ${dropTargetId === folder.id ? 'drop-target' : ''}`}
+                      draggable
+                      onDragStart={(e) => handleCardDragStart(e, 'folder', folder.id)}
+                      onDragOver={(e) => {
+                        if (e.dataTransfer.types.includes('application/x-hsse-move')) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDropTargetId(folder.id);
+                        }
+                      }}
+                      onDragLeave={() => setDropTargetId(undefined)}
+                      onDrop={(e) => handleDropOnTarget(e, folder.id)}
+                      onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }}
+                    >
+                      <div className="card-preview preview-folder">
+                        <Folder size={42} strokeWidth={1.7} />
+                      </div>
+                      <div className="card-info">
+                        <div className="card-title" title={folder.name}>{folder.name}</div>
+                        <div className="card-sub">{folderSummary(folder.id)}</div>
+                      </div>
+                      <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+                        <button className="icon-btn" title="Переименовать" onClick={() => setFolderModal({ mode: 'rename', folder, value: folder.name })}><Pencil size={14} /></button>
+                        <button className="icon-btn" title="Переместить" onClick={() => setMoveModal({ kind: 'folder', item: folder })}><FolderInput size={14} /></button>
+                        <button className="icon-btn btn-danger" title="Удалить папку" onClick={() => void onDeleteFolder(folder)}><Trash2 size={14} /></button>
+                      </div>
+                    </article>
+                  ))}
                   {visible.map((item) => {
                     const c = catOf(item), url = api.getStreamUrl(item.id), media = c === 'video' || c === 'audio';
+                    const folderName = item.folderId ? folderMap.get(item.folderId)?.name : null;
+                    const showFolderHint = (cat !== 'all' || search.trim() !== '') && folderName;
                     return (
-                      <article key={item.id} className="file-card" onClick={() => void onOpen(item)}>
+                      <article
+                        key={item.id}
+                        className="file-card"
+                        draggable
+                        onDragStart={(e) => handleCardDragStart(e, 'file', item.id)}
+                        onClick={() => void onOpen(item)}
+                      >
                         <div className={`card-preview preview-${c}`}>
                           {c === 'image' ? <img src={url} alt={item.fileName} loading="lazy" /> : (
                             <div className="file-sheet"><CatIcon cat={c} size={26} /><span className={`ext-badge badge-${c}`}>{extOf(item.fileName)}</span></div>
@@ -383,12 +742,15 @@ export default function App() {
                         </div>
                         <div className="card-info">
                           <div className="card-title" title={item.fileName}>{item.fileName}</div>
-                          <div className="card-sub">{fmtBytes(item.sizeByte)} · {new Date(item.createdAt).toLocaleDateString('ru-RU')}</div>
+                          <div className="card-sub">
+                            {fmtBytes(item.sizeByte)} · {showFolderHint ? `📁 ${folderName}` : new Date(item.createdAt).toLocaleDateString('ru-RU')}
+                          </div>
                         </div>
                         <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-                          <button className="icon-btn" onClick={() => void onOpen(item)}>{media ? <Play size={14} /> : <Eye size={14} />}</button>
-                          <a className="icon-btn" href={url} download={item.fileName}><Download size={14} /></a>
-                          <button className="icon-btn btn-danger" onClick={() => void onDelete(item)}><Trash2 size={14} /></button>
+                          <button className="icon-btn" title="Открыть" onClick={() => void onOpen(item)}>{media ? <Play size={14} /> : <Eye size={14} />}</button>
+                          <button className="icon-btn" title="Переместить в папку" onClick={() => setMoveModal({ kind: 'file', item })}><FolderInput size={14} /></button>
+                          <a className="icon-btn" title="Скачать" href={url} download={item.fileName}><Download size={14} /></a>
+                          <button className="icon-btn btn-danger" title="Удалить" onClick={() => void onDelete(item)}><Trash2 size={14} /></button>
                         </div>
                       </article>
                     );
@@ -415,6 +777,244 @@ export default function App() {
           <div className="row-between muted-xs">
             <span>{fmtBytes(upload.uploadedBytes)} из {fmtBytes(upload.totalBytes)}</span>
             <span>{fmtEta(upload.etaSeconds)}</span>
+          </div>
+        </div>
+      )}
+
+      {folderModal && (
+        <div className="modal-backdrop" onClick={() => setFolderModal(null)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <strong>{folderModal.mode === 'create' ? 'Новая папка' : 'Переименовать папку'}</strong>
+              <button className="icon-btn" onClick={() => setFolderModal(null)}><X size={18} /></button>
+            </div>
+            <form className="modal-body stack" onSubmit={onSubmitFolderModal}>
+              <input
+                className="input"
+                autoFocus
+                required
+                maxLength={255}
+                placeholder="Название папки"
+                value={folderModal.value}
+                onChange={(e) => setFolderModal({ ...folderModal, value: e.target.value })}
+              />
+              <div className="row-between full-w">
+                <button type="button" className="btn btn-outline" onClick={() => setFolderModal(null)}>Отмена</button>
+                <button className="btn btn-primary" disabled={busy}>
+                  {folderModal.mode === 'create' ? 'Создать' : 'Сохранить'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {moveModal && (
+        <div className="modal-backdrop" onClick={() => setMoveModal(null)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <strong>Переместить: {moveModal.kind === 'file' ? moveModal.item.fileName : moveModal.item.name}</strong>
+              <button className="icon-btn" onClick={() => setMoveModal(null)}><X size={18} /></button>
+            </div>
+            <div className="modal-body">
+              <div className="move-list">
+                <button
+                  type="button"
+                  className={`move-opt ${((moveModal.kind === 'file' ? moveModal.item.folderId : moveModal.item.parentId) ?? null) === null ? 'active' : ''}`}
+                  onClick={() => void moveEntry(moveModal.kind, moveModal.item.id, null)}
+                >
+                  <FolderOpen size={15} /> Корневая папка (Все файлы)
+                </button>
+                {moveTargets.map((t) => {
+                  const isCurrent = ((moveModal.kind === 'file' ? moveModal.item.folderId : moveModal.item.parentId) ?? null) === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`move-opt ${isCurrent ? 'active' : ''}`}
+                      style={{ paddingLeft: `${12 + t.depth * 18}px` }}
+                      onClick={() => void moveEntry(moveModal.kind, moveModal.item.id, t.id)}
+                    >
+                      <Folder size={15} /> {t.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {checkout && (
+        <div className="modal-backdrop" onClick={() => { if (checkout.step !== 'paying') setCheckout(null); }}>
+          <div className="modal modal-checkout" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <strong>
+                {checkout.step === 'done'
+                  ? 'Подписка оформлена'
+                  : `Оформление тарифа «${checkout.tariff.name}»`}
+              </strong>
+              {checkout.step !== 'paying' && (
+                <button className="icon-btn" onClick={() => setCheckout(null)}><X size={18} /></button>
+              )}
+            </div>
+
+            {checkout.step === 'done' ? (
+              <div className="checkout-body">
+                <div className="checkout-done">
+                  <div className="done-badge"><Check size={24} /></div>
+                  <strong>Тариф «{checkout.tariff.name}» ({checkout.tariff.maxFormatted}) активирован</strong>
+                  <p className="muted-sm">
+                    Квота хранилища и лимит файла до {checkout.tariff.maxFileFormatted ?? '5.0 GB'} уже применены к вашему аккаунту.
+                  </p>
+                  <button type="button" className="btn btn-primary" onClick={() => setCheckout(null)}>
+                    Готово
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form className="checkout-body" onSubmit={onConfirmCheckout}>
+                {(() => {
+                  const monthPrice = checkout.tariff.price;
+                  const yearTotal = Math.round(monthPrice * 12 * 0.8);
+                  const total = checkout.period === 'year' ? yearTotal : monthPrice;
+                  const nextDate = new Date();
+                  if (checkout.period === 'year') nextDate.setFullYear(nextDate.getFullYear() + 1);
+                  else nextDate.setMonth(nextDate.getMonth() + 1);
+                  return (
+                    <>
+                      <div className="billing-switch">
+                        <button
+                          type="button"
+                          className={`billing-opt ${checkout.period === 'month' ? 'active' : ''}`}
+                          onClick={() => setCheckout({ ...checkout, period: 'month' })}
+                        >
+                          <strong>Ежемесячно</strong>
+                          <span className="muted-xs">{monthPrice} ₽ / мес</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`billing-opt ${checkout.period === 'year' ? 'active' : ''}`}
+                          onClick={() => setCheckout({ ...checkout, period: 'year' })}
+                        >
+                          <strong>На год <span className="save-badge">−20%</span></strong>
+                          <span className="muted-xs">{yearTotal} ₽ / год ({Math.round(yearTotal / 12)} ₽/мес)</span>
+                        </button>
+                      </div>
+
+                      <div className="summary-box">
+                        <div className="row-between"><span>Хранилище S3</span><strong>{checkout.tariff.maxFormatted}</strong></div>
+                        <div className="row-between"><span>Макс. размер файла</span><strong>до {checkout.tariff.maxFileFormatted ?? '5.0 GB'}</strong></div>
+                        <div className="row-between"><span>Пользователей в тарифе</span><strong>до {checkout.tariff.countUser}</strong></div>
+                        <div className="row-between"><span>Следующее списание</span><span>{nextDate.toLocaleDateString('ru-RU')}</span></div>
+                        <div className="row-between summary-total">
+                          <span>Итого к оплате</span>
+                          <span>{total} ₽</span>
+                        </div>
+                      </div>
+
+                      <div className="pay-tabs">
+                        <button
+                          type="button"
+                          className={`pay-tab ${checkout.method === 'card' ? 'active' : ''}`}
+                          onClick={() => setCheckout({ ...checkout, method: 'card' })}
+                        >
+                          <CreditCard size={15} /> Карта
+                        </button>
+                        <button
+                          type="button"
+                          className={`pay-tab ${checkout.method === 'sbp' ? 'active' : ''}`}
+                          onClick={() => setCheckout({ ...checkout, method: 'sbp' })}
+                        >
+                          <QrCode size={15} /> СБП
+                        </button>
+                        <button
+                          type="button"
+                          className={`pay-tab ${checkout.method === 'yoomoney' ? 'active' : ''}`}
+                          onClick={() => setCheckout({ ...checkout, method: 'yoomoney' })}
+                        >
+                          <Wallet size={15} /> ЮMoney
+                        </button>
+                      </div>
+
+                      {checkout.method === 'card' && (
+                        <div className="stack">
+                          <label className="field">
+                            <span>Номер карты</span>
+                            <input
+                              className="input"
+                              required
+                              placeholder="0000 0000 0000 0000"
+                              value={checkout.cardNumber}
+                              onChange={(e) => setCheckout({ ...checkout, cardNumber: e.target.value })}
+                            />
+                          </label>
+                          <div className="card-row">
+                            <label className="field">
+                              <span>Срок действия</span>
+                              <input
+                                className="input"
+                                required
+                                placeholder="ММ/ГГ"
+                                value={checkout.expiry}
+                                onChange={(e) => setCheckout({ ...checkout, expiry: e.target.value })}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>CVC</span>
+                              <input
+                                className="input"
+                                required
+                                maxLength={4}
+                                placeholder="000"
+                                value={checkout.cvc}
+                                onChange={(e) => setCheckout({ ...checkout, cvc: e.target.value })}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                      {checkout.method === 'sbp' && (
+                        <div className="sbp-box">
+                          <div className="qr-stub"><QrCode size={28} /></div>
+                          <div>
+                            <strong style={{ color: 'var(--text)' }}>Оплата по СБП без комиссии</strong>
+                            <div>Нажмите кнопку ниже для мгновенного тестового подтверждения платежа на {total} ₽.</div>
+                          </div>
+                        </div>
+                      )}
+
+                      {checkout.method === 'yoomoney' && (
+                        <div className="sbp-box">
+                          <div className="qr-stub"><Wallet size={26} /></div>
+                          <div>
+                            <strong style={{ color: 'var(--text)' }}>Кошелёк ЮMoney</strong>
+                            <div>Чек об оплате будет сформирован для аккаунта {user?.email}.</div>
+                          </div>
+                        </div>
+                      )}
+
+                      <label className="check-line">
+                        <input
+                          type="checkbox"
+                          checked={checkout.autoRenew}
+                          onChange={(e) => setCheckout({ ...checkout, autoRenew: e.target.checked })}
+                        />
+                        <span>Включить автопродление (можно отключить в любой момент)</span>
+                      </label>
+
+                      <button type="submit" className="btn btn-primary full-w" disabled={checkout.step === 'paying'}>
+                        <ShieldCheck size={16} />
+                        <span>{checkout.step === 'paying' ? 'Обработка платежа...' : `Оплатить ${total} ₽`}</span>
+                      </button>
+
+                      <p className="mock-hint">Тестовая (mock) заглушка оплаты: реальные деньги не списываются, тариф переключается сразу.</p>
+                    </>
+                  );
+                })()}
+              </form>
+            )}
           </div>
         </div>
       )}

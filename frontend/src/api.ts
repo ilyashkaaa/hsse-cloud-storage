@@ -1,4 +1,4 @@
-import { AuthResponse, FileItem, StorageStats, Tariff, User } from './types';
+import { AuthResponse, FileItem, FolderItem, StorageStats, Tariff, User } from './types';
 
 const TOKEN_KEY = 'hsse_cloud_token';
 const MULTIPART_THRESHOLD = 10 * 1024 * 1024; // 10 MiB
@@ -188,14 +188,52 @@ export const api = {
     return request('/api/v1/storage/stats');
   },
 
-  listFiles(): Promise<FileItem[]> {
-    return request('/api/v1/files');
+  listFolders(): Promise<FolderItem[]> {
+    return request('/api/v1/folders');
+  },
+
+  createFolder(name: string, parentId: string | null): Promise<FolderItem> {
+    return request('/api/v1/folders', {
+      method: 'POST',
+      body: JSON.stringify({ name, parentId }),
+    });
+  },
+
+  updateFolder(
+    folderId: string,
+    payload: { name?: string; parentId?: string | null },
+  ): Promise<FolderItem> {
+    return request(`/api/v1/folders/${folderId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteFolder(folderId: string): Promise<{ id: string; status: string; deletedFiles: number }> {
+    return request(`/api/v1/folders/${folderId}`, { method: 'DELETE' });
+  },
+
+  listFiles(folderId?: string | null): Promise<FileItem[]> {
+    if (folderId === undefined) return request('/api/v1/files');
+    const q = new URLSearchParams({ folderId: folderId ?? 'root' });
+    return request(`/api/v1/files?${q.toString()}`);
+  },
+
+  updateFile(
+    fileId: string,
+    payload: { folderId?: string | null; fileName?: string },
+  ): Promise<FileItem> {
+    return request(`/api/v1/files/${fileId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
   },
 
   async uploadFile(
     file: File,
     onLoadedBytes?: (loadedBytes: number) => void,
     maxFileBytes: number = MAX_FILE_SIZE_BYTES,
+    folderId: string | null = null,
   ): Promise<FileItem> {
     if (file.size > maxFileBytes) {
       throw new Error(
@@ -211,6 +249,7 @@ export const api = {
         fileName: file.name,
         contentType,
       });
+      if (folderId) q.set('folderId', folderId);
       return postBinaryWithProgress<FileItem>(
         `/api/v1/files/upload?${q.toString()}`,
         file,
@@ -228,6 +267,7 @@ export const api = {
         fileName: file.name,
         contentType,
         sizeBytes: file.size,
+        folderId,
       }),
     });
 
