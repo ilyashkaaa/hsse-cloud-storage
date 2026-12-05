@@ -85,14 +85,12 @@ services:
       storage-service:
         condition: service_started
 
-  # Для постоянного домена (Named Tunnel): задайте TUNNEL_TOKEN в .env
-  # и замените command на: tunnel --no-autoupdate run
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    container_name: hsse-tunnel
+  public-api:
+    image: nginx:stable-alpine
     restart: unless-stopped
-    env_file:
-      - .env
-    command: tunnel --no-autoupdate --url http://storage-service:8082
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - ./deploy/public-api.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - storage-service
