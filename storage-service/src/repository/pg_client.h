@@ -99,6 +99,20 @@ class PgClient {
       ALTER TABLE storage_metadata
         ADD COLUMN IF NOT EXISTS content_type VARCHAR(255) NOT NULL DEFAULT 'application/octet-stream';
 
+      CREATE TABLE IF NOT EXISTS folders (
+        id         UUID         PRIMARY KEY,
+        user_id    UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        parent_id  UUID         REFERENCES folders (id) ON DELETE CASCADE,
+        name       VARCHAR(255) NOT NULL,
+        created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+        deleted_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_folders_user_parent ON folders (user_id, parent_id);
+
+      ALTER TABLE storage_metadata
+        ADD COLUMN IF NOT EXISTS folder_id UUID REFERENCES folders (id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_storage_metadata_user_folder ON storage_metadata (user_id, folder_id);
+
       CREATE TABLE IF NOT EXISTS sessions (
         token      VARCHAR(128) PRIMARY KEY,
         user_id    UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,

@@ -28,17 +28,28 @@ CREATE TABLE IF NOT EXISTS file (
     folder_id UUID                   -- NULL = файл лежит в корне
 );
 
-CREATE TABLE IF NOT EXISTS storage_metadata (
-    id         UUID PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS folders (
+    id         UUID         PRIMARY KEY,
     user_id    UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    file_name  VARCHAR(255) NOT NULL,
-    bucket     VARCHAR(255) NOT NULL,
-    object_key VARCHAR(1024) NOT NULL,
-    status     VARCHAR(32)  NOT NULL,
-    size_byte  BIGINT       NOT NULL,
+    parent_id  UUID         REFERENCES folders (id) ON DELETE CASCADE,
+    name       VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS storage_metadata (
+    id           UUID          PRIMARY KEY,
+    user_id      UUID          NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    folder_id    UUID          REFERENCES folders (id) ON DELETE SET NULL,
+    file_name    VARCHAR(255)  NOT NULL,
+    content_type VARCHAR(255)  NOT NULL DEFAULT 'application/octet-stream',
+    bucket       VARCHAR(255)  NOT NULL,
+    object_key   VARCHAR(1024) NOT NULL,
+    status       VARCHAR(32)   NOT NULL,
+    size_byte    BIGINT        NOT NULL,
+    created_at   TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    deleted_at   TIMESTAMPTZ
 );
 
 -- Тарифы по умолчанию. Первый (Free) получает каждый новый пользователь.
