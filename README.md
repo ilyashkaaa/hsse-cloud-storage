@@ -1,61 +1,33 @@
 # HSSE Cloud Storage
 
-Облачное хранилище: веб-интерфейс, загрузка и скачивание файлов (до 5 GB через S3 multipart), потоковый просмотр медиа (`Range 206`), статистика, тарифы и уведомления в Telegram и на Email.
+Cloud storage for desktop and mobile browsers with nested folders, search, file uploads and downloads, media previews, storage plans, and notifications via Telegram and SMTP.
 
-## Сервисы
+The frontend uses React and TypeScript. The API and notification service use C++ with Drogon, and the user and plans service uses Java 21. RustFS stores files, and PostgreSQL stores metadata.
 
-| Компонент | Стек | Порт | Назначение |
-|---|---|---|---|
-| `frontend/` | React 19, TypeScript, Vite | `5173` | Веб-интерфейс (также деплоится на GitHub Pages) |
-| `storage-service/` | C++20, Drogon | `8082` | Авторизация, сессии, файлы, S3 multipart, стриминг, тарифы |
-| `notification-service/` | C++20, Drogon | `8081` | Отправка уведомлений в Telegram и по SMTP |
-| `cloud-storage-core/` | Java 21 | `8080` | Сервис пользователей, тарифов и базовой схемы БД |
-| `rustfs` | RustFS (S3) | `9000` / `9001` | S3-хранилище и веб-консоль (`rustfsadmin` / `rustfsadmin`) |
-| `tunnel` | Cloudflare Tunnel | — | Публичный HTTPS-туннель до `storage-service:8082` |
-| PostgreSQL 16 | PostgreSQL (на хосте) | `5432` | Основная БД (`cloud_storage`, пользователь `cloud`) |
+## Local setup
 
-## Быстрый старт (macOS)
-
-1. Скопируйте конфиг и при необходимости заполните токены (Telegram / SMTP):
+You need Docker Compose, Node.js 22, and PostgreSQL 16 running on port 5432.
 
 ```bash
+git clone https://github.com/ilyashkaaa/hsse-cloud-storage.git
+cd hsse-cloud-storage
 cp .env.example .env
 ```
 
-2. Запустите локальный PostgreSQL:
+Create the `cloud` role and the `cloud_storage` database in PostgreSQL. Docker Compose expects the role password to be `cloud_password` by default. If you choose a different password, set `POSTGRES_PASSWORD` in `.env`.
 
 ```bash
-brew services start postgresql@16
-```
-
-3. Поднимите инфраструктуру и бэкенд-сервисы в Docker:
-
-```bash
+createuser -h localhost --pwprompt cloud
+createdb -h localhost --owner=cloud cloud_storage
+psql -h localhost -U cloud -d cloud_storage -v ON_ERROR_STOP=1 \
+  -f cloud-storage-core/src/main/resources/schema.sql
 docker compose up -d --build
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
-4. Запустите фронтенд локально:
+Open the web app at [localhost:5173](http://localhost:5173). To check the API, open [localhost:8082/api/v1/tariffs](http://localhost:8082/api/v1/tariffs). On a phone connected to the same network, open the computer’s IP address on port 5173.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## GitHub Pages
 
-После запуска локальный интерфейс доступен по адресу `http://localhost:5173`.
-
-## Полезные команды
-
-- Логи сервисов и статус контейнеров:
-  ```bash
-  docker compose ps
-  docker compose logs -f storage-service
-  ```
-- Получить публичный HTTPS-адрес туннеля (для GitHub Pages переменной `VITE_API_URL` или входа с других устройств):
-  ```bash
-  docker logs hsse-tunnel
-  ```
-- Остановить контейнеры:
-  ```bash
-  docker compose down
-  ```
+The [GitHub Actions workflow](.github/workflows/pages.yml) deploys the frontend. Set the `VITE_API_URL` repository variable to the public HTTPS address of the API.
